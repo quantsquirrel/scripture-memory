@@ -83,6 +83,21 @@ export function crumbOf(v: VerseEntry): string[] {
   return parts
 }
 
+/**
+ * 암송대회 낭송 차례의 제목들: [단원?, 묶음?, 주제]. 과정 이름(최상위 제목)은 뺀다 —
+ * 대회에서는 과정이 문제와 함께 주어지고 그 아래 제목들을 떠올린다. 단원 제목이
+ * 과정 제목과 같으면(5확신·8동행) 단원을 생략하고, 묶음은 있을 때만 선다.
+ */
+export function headingsOf(v: VerseEntry): string[] {
+  const t = topicOf(v)
+  const s = sectionOf(v)
+  const parts: string[] = []
+  if (s.title !== collectionOf(v).title) parts.push(s.title)
+  if (t.group) parts.push(t.group)
+  parts.push(t.title)
+  return parts
+}
+
 export const sectionsOf = (collectionKey: string): SectionInfo[] =>
   SECTIONS.filter((s) => s.collection === collectionKey)
 
@@ -114,6 +129,19 @@ export const DUPLICATES: Record<string, string[]> = (() => {
   }
   return Object.fromEntries([...m].filter(([, ids]) => ids.length >= 2))
 })()
+
+/**
+ * 같은 과정 안에서 이 구절과 장절이 같은 항목들(자기 자신 포함, 데이터 순서).
+ * 장절을 보고 제목을 낭송하는 카드에서는 이 자리들 어느 것을 낭송해도 정답이다.
+ */
+export function sameRefPlacesOf(v: VerseEntry): VerseEntry[] {
+  const ids = DUPLICATES[refKeyOf(v)]
+  if (!ids) return [v]
+  const collection = collectionOf(v).key
+  return ids
+    .map((id) => required(VERSE_BY_ID[id], `구절 ${id}`))
+    .filter((o) => collectionOf(o).key === collection)
+}
 
 /** 책 이름/약칭 → 약칭 (장절 입력 채점용) */
 export const BOOK_ALIASES: Record<string, string> = (() => {

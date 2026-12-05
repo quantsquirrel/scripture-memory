@@ -7,7 +7,6 @@ import { expect, type Page, test } from '@playwright/test'
  */
 const BASE = '/scripture-memory/'
 const DAY = 86_400_000
-const KEY = 'AS1a:topic'
 
 interface SeedReview {
   daysAgo: number
@@ -16,11 +15,17 @@ interface SeedReview {
 }
 
 /** 간격 복습(Review) 상태이고 어제 due가 된 카드 한 장과 그 기록을 심는다. reps는 기록 수 */
-async function seed(page: Page, reviews: SeedReview[]): Promise<void> {
+async function seed(
+  page: Page,
+  reviews: SeedReview[],
+  verseId = 'AS1a',
+  direction: 'topic' | 'ref' | 'text' = 'topic',
+): Promise<void> {
   await page.goto(BASE)
   await expect(page.getByRole('heading', { name: '오늘의 복습' })).toBeVisible()
   await page.evaluate(
-    async ({ day, key, reviews }) => {
+    async ({ day, verseId, direction, reviews }) => {
+      const key = `${verseId}:${direction}`
       const db = await new Promise<IDBDatabase>((ok, no) => {
         const r = indexedDB.open('tms-krv')
         r.onsuccess = () => {
@@ -34,8 +39,8 @@ async function seed(page: Page, reviews: SeedReview[]): Promise<void> {
       const tx = db.transaction(['cards', 'learning', 'reviews'], 'readwrite')
       tx.objectStore('cards').put({
         key,
-        verseId: 'AS1a',
-        direction: 'topic',
+        verseId,
+        direction,
         card: {
           due: new Date(now - day).toISOString(),
           stability: 10,
@@ -50,15 +55,15 @@ async function seed(page: Page, reviews: SeedReview[]): Promise<void> {
         },
       })
       tx.objectStore('learning').put({
-        verseId: 'AS1a',
+        verseId,
         step: 'graduated',
         updatedAt: new Date(now - 90 * day).toISOString(),
       })
       for (const r of reviews) {
         tx.objectStore('reviews').add({
           cardKey: key,
-          verseId: 'AS1a',
-          direction: 'topic',
+          verseId,
+          direction,
           ts: new Date(now - r.daysAgo * day).toISOString(),
           mode: r.mode,
           rating: r.rating,
@@ -74,7 +79,7 @@ async function seed(page: Page, reviews: SeedReview[]): Promise<void> {
       })
       db.close()
     },
-    { day: DAY, key: KEY, reviews },
+    { day: DAY, verseId, direction, reviews },
   )
 }
 
@@ -137,5 +142,90 @@ test.describe('복습 방식 — 카드 상태와 기록', () => {
     ])
     await page.goto(`${BASE}#/review`)
     await expect(page.locator('.mode-tag')).toHaveText('소리 내어 낭송')
+  })
+})
+
+/**
+ * 장절 카드는 암송대회 방식이다: 장절과 과정 이름만 주어지고, 그 아래 제목들(단원 › 묶음 › 주제)과
+ * 말씀이 낭송 거리다. 제목은 정답을 열기 전에는 화면에도 접근성 트리에도 없어야 한다.
+ */
+const REF_CASES = [
+  { id: 'AS1a', course: '5확신', headings: ['구원의 확신'] },
+  { id: 'LV1a', course: '8동행', headings: ['그리스도 안의 생활'] },
+  { id: 'A1a', course: '60구절', headings: ['새로운 삶', '중심되신 그리스도'] },
+  {
+    id: 'D2-1a',
+    course: 'DEP242',
+    headings: ['경건의 시간', 'QT 왜 가져야 하는가', '하나님이 교제를 원하심'],
+  },
+  {
+    id: 'T1-1a',
+    course: '180구절',
+    headings: ['하나님을 알아감', '예수 그리스도', '예수님의 신성'],
+  },
+]
+
+test.describe('장절 카드 — 과정 이름을 주고 하위 제목을 묻는다', () => {
+  for (const c of REF_CASES) {
+    test(`${c.course}(${c.id}): 문제 머리줄에 과정 이름, 정답 전에는 제목이 어디에도 없고, 정답은 단원 › 묶음 › 주제 → 장절 → 말씀 → 장절`, async ({
+      page,
+    }) => {
+      await seed(page, [], c.id, 'ref')
+      await page.goto(`${BASE}#/review`)
+      await page.reload()
+      await expect(page.locator('.card-head')).toHaveText(`소리 내어 낭송${c.course}`)
+      // 숨은 글자(textContent)와 접근성 트리 둘 다 — 제목은 아직 열리지 않았다
+      const main = page.locator('main')
+      const tree = await main.ariaSnapshot()
+      for (const h of c.headings) {
+        await expect(main, h).not.toContainText(h)
+        expect(tree, h).not.toContain(h)
+      }
+      // 물음은 제목 이름이 아니라 낭송할 제목의 단수만 말한다
+      const names = ['주제', '단원·주제', '단원·묶음·주제'][c.headings.length - 1] ?? ''
+      await expect(page.locator('.prompt-ask')).toHaveText(
+        `이 장절의 ${names}와 말씀을 낭송하세요`,
+      )
+      // 정답을 열면 과정 이름 없이 단원 › 묶음 › 주제 → 장절 → 말씀 → 장절
+      await page.getByRole('button', { name: '정답 보기' }).click()
+      const answer = page.locator('.answer')
+      await expect(answer.locator('.answer-topic')).toHaveText(c.headings.join(' › '))
+      await expect(answer).not.toContainText(c.course)
+      const order = await answer
+        .locator(':scope > *')
+        .evaluateAll((els: Element[]) => els.map((e) => e.getAttribute('class') ?? ''))
+      expect(order).toEqual([
+        'answer-topic',
+        'answer-ref',
+        'verse',
+        'answer-ref answer-ref-end',
+      ])
+    })
+  }
+
+  test('같은 과정 안 중복 장절은 모든 자리의 제목을 데이터 순서로 보인다', async ({ page }) => {
+    await seed(page, [], 'D5-26a', 'ref')
+    await page.goto(`${BASE}#/review`)
+    await page.reload()
+    await expect(page.locator('.card-head')).toContainText('DEP242')
+    await expect(page.locator('main')).not.toContainText('자백')
+    await page.getByRole('button', { name: '정답 보기' }).click()
+    // 이 카드는 둘째 자리(D5-26a)지만 데이터 순서대로 첫째 자리(D4-31a)부터 선다
+    await expect(page.locator('.answer-places > *')).toHaveText([
+      '기도 › 기도의 손 예화 › 자백',
+      '또는',
+      '교제 › 교제에서의 문제해결 › 하나님과의 관계',
+    ])
+  })
+
+  test('본문 카드의 정답에는 과정 이름이 맨 앞에 남는다', async ({ page }) => {
+    await seed(page, [], 'D2-1a', 'text')
+    await page.goto(`${BASE}#/review`)
+    await page.reload()
+    await page.getByLabel('장절을 입력하세요').fill('고전 1:9')
+    await page.getByRole('button', { name: '확인' }).click()
+    await expect(page.locator('.answer-topic')).toHaveText(
+      'DEP242 › 경건의 시간 › QT 왜 가져야 하는가 › 하나님이 교제를 원하심',
+    )
   })
 })

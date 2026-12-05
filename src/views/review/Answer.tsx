@@ -1,6 +1,16 @@
+import { Fragment } from 'react'
+
 import { Crumb } from '../../components/Crumb'
-import { crumbOf, topicOf, topicOrdinalOf, type VerseEntry } from '../../data/verses'
+import {
+  collectionOf,
+  headingsOf,
+  sameRefPlacesOf,
+  topicOf,
+  topicOrdinalOf,
+  type VerseEntry,
+} from '../../data/verses'
 import type { Direction, StoredCard } from '../../domain/card'
+import { required } from '../../domain/invariant'
 
 /** 카드 윗단의 물음 — 무엇을 묻는지는 카드의 방향(direction)만으로 정해진다 */
 export function Prompt({ direction, verse }: { direction: Direction; verse: VerseEntry }) {
@@ -28,7 +38,7 @@ export function Prompt({ direction, verse }: { direction: Direction; verse: Vers
     return (
       <div className="prompt">
         <h2 className="prompt-main">{verse.ref}</h2>
-        <p className="prompt-ask">이 장절의 제목과 말씀을 낭송하세요</p>
+        <p className="prompt-ask">이 장절의 {headingNames(verse)}와 말씀을 낭송하세요</p>
       </div>
     )
   }
@@ -44,32 +54,82 @@ function ordinalKo(n: number): string {
   return ['첫째', '둘째', '셋째', '넷째'][n - 1] ?? `${n}번째`
 }
 
-/** 주제 이름과 그 경로 — 장절·본문을 묻는 카드에서 정답과 함께 열린다 */
-function TopicLine({ verse }: { verse: VerseEntry }) {
+/**
+ * 장절 카드의 물음이 말하는 낭송 거리 — 제목 이름이 아니라 몇 단의 제목인지만.
+ * 5확신·8동행은 주제 하나, 60구절·DEP(묶음 없음)은 단원·주제, DEP·180구절은 단원·묶음·주제.
+ */
+const HEADING_NAMES = ['주제', '단원·주제', '단원·묶음·주제'] as const
+
+function headingNames(verse: VerseEntry): string {
+  const n = headingsOf(verse).length
+  return required(HEADING_NAMES[n - 1], `제목 단수 ${String(n)} (구절 ${verse.id})`)
+}
+
+/**
+ * 제목 줄 — 낭송 차례(단원 › 묶음 › 주제)대로 서고 주제가 굵게 끝난다.
+ * 본문을 묻는 카드는 물음에 과정이 없었으므로 과정 이름을 맨 앞에 세운다.
+ */
+function HeadingLine({
+  verse,
+  withCollection,
+}: {
+  verse: VerseEntry
+  withCollection: boolean
+}) {
+  const headings = headingsOf(verse)
+  const path = withCollection
+    ? [collectionOf(verse).short, ...headings.slice(0, -1)]
+    : headings.slice(0, -1)
   return (
     <p className="answer-topic">
+      {path.length > 0 && (
+        <>
+          <Crumb parts={path} />{' '}
+          <span className="crumb-sep" aria-hidden="true">
+            ›
+          </span>{' '}
+        </>
+      )}
       <span className="answer-title">{topicOf(verse).title}</span>
-      <Crumb parts={crumbOf(verse)} />
     </p>
   )
 }
 
 /**
- * 정답 — 낭송의 틀. TMS 낭송 규칙(주제 → 장절 → 말씀 → 장절)의 차례대로 서고,
- * 닫는 장절은 오른쪽 끝에 놓인다. 말씀을 묻는 카드는 장절이 곧 답이라 장절이 제목이 된다.
+ * 장절 카드의 제목 — 같은 과정 안에 같은 장절이 여러 자리에 있으면 모든 자리를 데이터
+ * 순서로 세우고 '또는'으로 잇는다: 어느 자리를 낭송해도 정답이다.
+ */
+function RefHeadings({ verse }: { verse: VerseEntry }) {
+  const places = sameRefPlacesOf(verse)
+  if (places.length === 1) return <HeadingLine verse={verse} withCollection={false} />
+  return (
+    <div className="answer-places">
+      {places.map((p, i) => (
+        <Fragment key={p.id}>
+          {i > 0 && <p className="answer-or">또는</p>}
+          <HeadingLine verse={p} withCollection={false} />
+        </Fragment>
+      ))}
+    </div>
+  )
+}
+
+/**
+ * 정답 — 낭송의 틀. 암송대회 낭송 차례(단원 › 묶음 › 주제 → 장절 → 말씀 → 장절)대로
+ * 서고, 닫는 장절은 오른쪽 끝에 놓인다. 과정 이름은 장절 카드의 물음에 이미 있어 빠진다. 말씀을 묻는 카드는 장절이 곧 답이라 장절이 제목이 된다.
  */
 export function Answer({ sc, verse }: { sc: StoredCard; verse: VerseEntry }) {
   if (sc.direction === 'text') {
     return (
       <div className="answer">
         <h3 className="answer-head">{verse.ref}</h3>
-        <TopicLine verse={verse} />
+        <HeadingLine verse={verse} withCollection />
       </div>
     )
   }
   return (
     <div className="answer">
-      {sc.direction === 'ref' && <TopicLine verse={verse} />}
+      {sc.direction === 'ref' && <RefHeadings verse={verse} />}
       <p className="answer-ref">{verse.ref}</p>
       <p className="verse">{verse.text}</p>
       <p className="answer-ref answer-ref-end">{verse.ref}</p>
