@@ -203,29 +203,102 @@ test.describe('장절 카드 — 과정 이름을 주고 하위 제목을 묻는
     })
   }
 
-  test('같은 과정 안 중복 장절은 모든 자리의 제목을 데이터 순서로 보인다', async ({ page }) => {
-    await seed(page, [], 'D5-26a', 'ref')
+  test('타이핑 감사로 나온 장절 카드도 채점 전에는 제목이 없고, 채점 뒤 정답에 선다', async ({
+    page,
+  }) => {
+    // reps 4 → 5회 감사 차례
+    await seed(page, [...CLIMB, { daysAgo: 20, mode: 'recite', rating: 3 }], 'D2-1a', 'ref')
     await page.goto(`${BASE}#/review`)
     await page.reload()
-    await expect(page.locator('.card-head')).toContainText('DEP242')
-    await expect(page.locator('main')).not.toContainText('자백')
-    await page.getByRole('button', { name: '정답 보기' }).click()
-    // 이 카드는 둘째 자리(D5-26a)지만 데이터 순서대로 첫째 자리(D4-31a)부터 선다
-    await expect(page.locator('.answer-places > *')).toHaveText([
-      '기도 › 기도의 손 예화 › 자백',
-      '또는',
-      '교제 › 교제에서의 문제해결 › 하나님과의 관계',
-    ])
+    await expect(page.locator('.card-head')).toHaveText('타이핑 감사DEP242')
+    const headings = ['경건의 시간', 'QT 왜 가져야 하는가', '하나님이 교제를 원하심']
+    const main = page.locator('main')
+    const tree = await main.ariaSnapshot()
+    for (const h of headings) {
+      await expect(main, h).not.toContainText(h)
+      expect(tree, h).not.toContain(h)
+    }
+    const text = (await page.locator('.stt-context').textContent()) ?? ''
+    await page.locator('#review-typing').fill(text)
+    await page.getByRole('button', { name: '채점' }).click()
+    await expect(page.locator('.answer-topic')).toHaveText(headings.join(' › '))
   })
+})
 
-  test('본문 카드의 정답에는 과정 이름이 맨 앞에 남는다', async ({ page }) => {
-    await seed(page, [], 'D2-1a', 'text')
-    await page.goto(`${BASE}#/review`)
-    await page.reload()
-    await page.getByLabel('장절을 입력하세요').fill('고전 1:9')
-    await page.getByRole('button', { name: '확인' }).click()
-    await expect(page.locator('.answer-topic')).toHaveText(
-      'DEP242 › 경건의 시간 › QT 왜 가져야 하는가 › 하나님이 교제를 원하심',
-    )
-  })
+/**
+ * 같은 과정 안에 같은 장절이 여러 자리에 있으면 어느 자리를 낭송해도 정답이다 — 어느 자리의
+ * 카드로 물어도 물음이 같고, 정답은 모든 자리의 제목을 데이터 순서로 '또는'으로 잇는다.
+ * 자리들의 제목 단수가 다르면(고후 13:5) 물음은 '제목'이라고만 한다.
+ */
+const DUP_CASES = [
+  {
+    name: 'DEP 요일 1:9, 둘째 자리 카드',
+    id: 'D5-26a',
+    course: 'DEP242',
+    ask: '이 장절의 단원·묶음·주제와 말씀을 낭송하세요',
+    places: [
+      ['기도', '기도의 손 예화', '자백'],
+      ['교제', '교제에서의 문제해결', '하나님과의 관계'],
+    ],
+  },
+  ...['D1-1a', 'D6-23a'].map((id) => ({
+    name: `DEP 고후 13:5(단수가 다른 두 자리), ${id} 카드`,
+    id,
+    course: 'DEP242',
+    ask: '이 장절의 제목과 말씀을 낭송하세요',
+    places: [
+      ['구원의 확신', '확신할 수 있음'],
+      ['증거', '어떻게 전도 해야 하나', '구원을 확증토록 할 것'],
+    ],
+  })),
+  {
+    name: '180구절 벧전 1:18-19, 둘째 자리 카드',
+    id: 'T5-25a',
+    course: '180구절',
+    ask: '이 장절의 단원·묶음·주제와 말씀을 낭송하세요',
+    places: [
+      ['하나님을 알아감', '예수 그리스도', '구속자이신 예수님'],
+      ['그리스도를 증거함', '그리스도 안에 있는 신자의 위치', '구속 받음'],
+    ],
+  },
+]
+
+test.describe('장절 카드 — 같은 과정 중복 장절은 어느 자리든 정답', () => {
+  for (const c of DUP_CASES) {
+    test(`${c.name}: 물음이 같고, 정답 전에는 어느 자리의 제목도 없고, 정답은 모든 자리를 데이터 순서로`, async ({
+      page,
+    }) => {
+      await seed(page, [], c.id, 'ref')
+      await page.goto(`${BASE}#/review`)
+      await page.reload()
+      await expect(page.locator('.card-head')).toHaveText(`소리 내어 낭송${c.course}`)
+      await expect(page.locator('.prompt-ask')).toHaveText(c.ask)
+      const main = page.locator('main')
+      const tree = await main.ariaSnapshot()
+      for (const h of c.places.flat()) {
+        await expect(main, h).not.toContainText(h)
+        expect(tree, h).not.toContain(h)
+      }
+      await page.getByRole('button', { name: '정답 보기' }).click()
+      await expect(page.locator('.answer-places > *')).toHaveText(
+        c.places.flatMap((p, i) => (i === 0 ? [p.join(' › ')] : ['또는', p.join(' › ')])),
+      )
+    })
+  }
+})
+
+test.describe('본문 카드 — 정답의 제목 줄은 과정 이름부터', () => {
+  for (const c of REF_CASES) {
+    test(`${c.course}(${c.id}): 과정 › 단원 › 묶음 › 주제`, async ({ page }) => {
+      await seed(page, [], c.id, 'text')
+      await page.goto(`${BASE}#/review`)
+      await page.reload()
+      // 정오와 무관하게 정답이 열린다 — 여기서는 제목 줄만 본다
+      await page.getByLabel('장절을 입력하세요').fill('창 1:1')
+      await page.getByRole('button', { name: '확인' }).click()
+      await expect(page.locator('.answer-topic')).toHaveText(
+        [c.course, ...c.headings].join(' › '),
+      )
+    })
+  }
 })

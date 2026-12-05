@@ -38,7 +38,7 @@ export function Prompt({ direction, verse }: { direction: Direction; verse: Vers
     return (
       <div className="prompt">
         <h2 className="prompt-main">{verse.ref}</h2>
-        <p className="prompt-ask">이 장절의 {headingNames(verse)}와 말씀을 낭송하세요</p>
+        <p className="prompt-ask">{refAsk(verse)}</p>
       </div>
     )
   }
@@ -54,15 +54,21 @@ function ordinalKo(n: number): string {
   return ['첫째', '둘째', '셋째', '넷째'][n - 1] ?? `${n}번째`
 }
 
-/**
- * 장절 카드의 물음이 말하는 낭송 거리 — 제목 이름이 아니라 몇 단의 제목인지만.
- * 5확신·8동행은 주제 하나, 60구절·DEP(묶음 없음)은 단원·주제, DEP·180구절은 단원·묶음·주제.
- */
 const HEADING_NAMES = ['주제', '단원·주제', '단원·묶음·주제'] as const
 
-function headingNames(verse: VerseEntry): string {
+/**
+ * 장절 카드의 물음 — 제목 이름이 아니라 낭송할 제목이 몇 단인지만 말한다. 5확신·8동행은
+ * 주제, 60구절·DEP(묶음 없음)은 단원·주제, DEP·180구절은 단원·묶음·주제.
+ * 같은 과정 안에 같은 장절이 여러 자리에 있으면 어느 자리를 낭송해도 정답이라, 자리들의
+ * 단수가 다르면(예: 고후 13:5의 두 자리) 한 자리의 단수로 다른 자리를 오도하지 않게 '제목'이라고만 한다.
+ * 그래서 같은 장절의 카드는 어느 자리의 카드든 같은 물음을 낸다.
+ */
+export function refAsk(verse: VerseEntry): string {
+  const counts = new Set(sameRefPlacesOf(verse).map((p) => headingsOf(p).length))
+  if (counts.size > 1) return '이 장절의 제목과 말씀을 낭송하세요'
   const n = headingsOf(verse).length
-  return required(HEADING_NAMES[n - 1], `제목 단수 ${String(n)} (구절 ${verse.id})`)
+  const names = required(HEADING_NAMES[n - 1], `제목 단수 ${String(n)} (구절 ${verse.id})`)
+  return `이 장절의 ${names}와 말씀을 낭송하세요`
 }
 
 /**
@@ -84,7 +90,8 @@ function HeadingLine({
     <p className="answer-topic">
       {path.length > 0 && (
         <>
-          <Crumb parts={path} />{' '}
+          <Crumb parts={path} />
+          {'\u00a0'}
           <span className="crumb-sep" aria-hidden="true">
             ›
           </span>{' '}
