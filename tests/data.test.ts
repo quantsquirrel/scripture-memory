@@ -5,6 +5,9 @@ import {
   COLLECTIONS,
   crumbOf,
   DUPLICATES,
+  headingsOf,
+  refKeyOf,
+  sameRefPlacesOf,
   sectionOf,
   topicOf,
   topicOrdinalOf,
@@ -106,5 +109,75 @@ describe('verses.json v2 무결성', () => {
     )
     expect(crumbOf(depBridge)).toEqual(['DEP242', '증거', '다리예화'])
     expect(crumbOf(verse('T1-1a'))).toEqual(['180구절', '하나님을 알아감', '예수 그리스도'])
+  })
+
+  it('headingsOf는 과정 이름 없이 단원 › 묶음 › 주제 차례를 만든다 (다섯 과정)', () => {
+    // 5확신·8동행: 단원 제목이 과정 제목과 같아 주제만
+    expect(headingsOf(verse('AS1a'))).toEqual(['구원의 확신'])
+    expect(headingsOf(verse('LV1a'))).toEqual(['그리스도 안의 생활'])
+    // 60구절: 단원 › 주제 (묶음 없음)
+    expect(headingsOf(verse('A1a'))).toEqual(['새로운 삶', '중심되신 그리스도'])
+    // DEP: 묶음은 있을 때만
+    expect(headingsOf(verse('D1-1a'))).toEqual(['구원의 확신', '확신할 수 있음'])
+    expect(headingsOf(verse('D2-1a'))).toEqual([
+      '경건의 시간',
+      'QT 왜 가져야 하는가',
+      '하나님이 교제를 원하심',
+    ])
+    // 180구절: 단원 › 묶음 › 주제
+    expect(headingsOf(verse('T1-1a'))).toEqual([
+      '하나님을 알아감',
+      '예수 그리스도',
+      '예수님의 신성',
+    ])
+    // 어느 구절에서도 과정 이름(약칭·전체)이 끼지 않고, 주제로 끝난다
+    for (const v of VERSES) {
+      const h = headingsOf(v)
+      const c = collectionOf(v)
+      expect(h, v.id).not.toContain(c.short)
+      expect(h, v.id).not.toContain(c.title)
+      expect(h.at(-1), v.id).toBe(topicOf(v).title)
+    }
+  })
+
+  it('sameRefPlacesOf는 같은 과정 안 중복 장절 13개를 데이터 순서로 모은다', () => {
+    const expected: Record<string, string[]> = {
+      '요일 1:9': ['D4-31a', 'D5-26a'],
+      '행 1:8': ['D6-1a', 'D8-2b'],
+      '고후 13:5': ['D1-1a', 'D6-23a'],
+      '벧전 1:23': ['D1-9a', 'D3-6a'],
+      '단 6:10': ['D2-14a', 'D4-23a'],
+      '히 4:12': ['D3-11b', 'D6-17a'],
+      '행 17:11': ['D3-12a', 'D3-19a'],
+      '딤전 2:1-2': ['D4-4a', 'D4-29a'],
+      '요일 1:3': ['D5-2a', 'D6-10a'],
+      '딤후 2:22': ['D5-7a', 'D7-20a'],
+      '롬 10:9-10': ['D6-21a', 'D6-50a'],
+      '대하 16:9상': ['D7-13a', 'D8-8b'],
+      '벧전 1:18-19': ['T1-5b', 'T5-25a'],
+    }
+    // 같은 과정 안에서 자리가 둘 이상인 장절을 전수로 모은다
+    const found: Record<string, string[]> = {}
+    for (const v of VERSES) {
+      const places = sameRefPlacesOf(v)
+      expect(
+        places.map((p) => p.id),
+        v.id,
+      ).toContain(v.id)
+      if (places.length > 1) found[v.refAbbr] = places.map((p) => p.id)
+    }
+    expect(found).toEqual(expected)
+    // 자리마다 같은 답을 돌려준다(어느 쪽에서 물어도 같은 목록)
+    for (const ids of Object.values(expected)) {
+      for (const id of ids) expect(sameRefPlacesOf(verse(id)).map((p) => p.id)).toEqual(ids)
+    }
+    // 과정을 건너는 중복은 섞지 않는다 — 이 장절은 다른 과정에도 있지만 DEP 안에서는 한 자리
+    const crossOnly = required(
+      VERSES.find(
+        (v) => (DUPLICATES[refKeyOf(v)]?.length ?? 0) > 1 && sameRefPlacesOf(v).length === 1,
+      ),
+      '과정을 건너는 중복 장절',
+    )
+    expect(sameRefPlacesOf(crossOnly)).toEqual([crossOnly])
   })
 })

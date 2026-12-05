@@ -1,6 +1,6 @@
 import { Crumb } from '../../components/Crumb'
 import { StageCard } from '../../components/StageCard'
-import { crumbOf, type VerseEntry } from '../../data/verses'
+import { collectionOf, crumbOf, type VerseEntry } from '../../data/verses'
 import type { ReviewMode, StoredCard } from '../../domain/card'
 import { Prompt } from './Answer'
 import { FirstLetterMode, type RateFn, ReciteMode, RefInputMode, TypingMode } from './modes'
@@ -18,6 +18,7 @@ export const MODE_LABEL: Record<ReviewMode, string> = {
  *
  * 머리줄 왼쪽은 모드, 오른쪽은 경로(과정 › 단원). 경로는 주제를 묻는 카드에만 미리
  * 보인다 — 장절·본문을 묻는 카드에서는 그것이 곧 힌트라서 정답과 함께 열린다.
+ * 장절을 묻는 카드는 암송대회처럼 과정 이름만 미리 준다: 그 아래 제목들이 낭송 거리다.
  */
 export function CardFace({
   sc,
@@ -35,6 +36,7 @@ export function CardFace({
       <p className="card-head">
         <span className="mode-tag">{MODE_LABEL[mode]}</span>
         {sc.direction === 'topic' && <Crumb parts={crumbOf(verse)} />}
+        {sc.direction === 'ref' && <Crumb parts={[collectionOf(verse).short]} />}
       </p>
       <Prompt direction={sc.direction} verse={verse} />
       {mode === 'recite' && <ReciteMode sc={sc} verse={verse} onRate={onRate} />}

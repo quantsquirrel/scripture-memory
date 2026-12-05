@@ -3,7 +3,9 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { bumpRevision, getRevision, notifying, subscribeRevision } from '../src/app/revision'
+import { headingsOf, sameRefPlacesOf, VERSE_BY_ID, VERSES } from '../src/data/verses'
 import { computeGoal } from '../src/domain/goal'
+import { required } from '../src/domain/invariant'
 import { advance } from '../src/domain/ladder'
 import { resumeLabel } from '../src/views/Home'
 import { paceNote } from '../src/views/home/panels'
@@ -14,6 +16,7 @@ import {
   nextAttempt,
   RESUMED_ATTEMPT,
 } from '../src/views/learn/attempt'
+import { refAsk } from '../src/views/review/Answer'
 import { parseHash, type Route, TABS, toHash } from '../src/views/router'
 import { installHint } from '../src/views/usePwaInstall'
 
@@ -225,5 +228,64 @@ describe('첫글자 단계의 본문 다시 보기 (화면 상태)', () => {
     const twice = nextAttempt(nextAttempt(once, peek), { type: 'restart' })
     expect(once).toEqual({ ...FRESH_ATTEMPT, board: 1 })
     expect(twice).toEqual({ ...FRESH_ATTEMPT, board: 2 })
+  })
+})
+
+describe('장절 카드의 물음 (refAsk)', () => {
+  const NAMES = ['주제', '단원·주제', '단원·묶음·주제']
+
+  // 물음은 네 가지 고정 문구 중 하나뿐이다 — 그래서 어느 제목 이름도 물음에 들어갈 자리가 없다
+  it('495구절 모두 물음이 서고, 고정 문구 넷 중 하나다', () => {
+    for (const v of VERSES) {
+      const ask = refAsk(v)
+      expect(ask, v.id).toMatch(
+        /^이 장절의 (주제와|단원·주제와|단원·묶음·주제와|제목과) 말씀을 낭송하세요$/,
+      )
+    }
+  })
+
+  it('자리가 하나인 장절은 그 자리의 제목 단수를 말한다', () => {
+    const ask = (id: string) => refAsk(required(VERSE_BY_ID[id], id))
+    expect(ask('AS1a')).toBe('이 장절의 주제와 말씀을 낭송하세요')
+    expect(ask('LV1a')).toBe('이 장절의 주제와 말씀을 낭송하세요')
+    expect(ask('A1a')).toBe('이 장절의 단원·주제와 말씀을 낭송하세요')
+    expect(ask('D2-1a')).toBe('이 장절의 단원·묶음·주제와 말씀을 낭송하세요')
+    expect(ask('T1-1a')).toBe('이 장절의 단원·묶음·주제와 말씀을 낭송하세요')
+    for (const v of VERSES) {
+      if (sameRefPlacesOf(v).length > 1) continue
+      expect(refAsk(v), v.id).toBe(
+        `이 장절의 ${NAMES[headingsOf(v).length - 1] ?? ''}와 말씀을 낭송하세요`,
+      )
+    }
+  })
+
+  it('같은 과정 중복 장절은 어느 자리의 카드든 같은 물음 — 단수가 다른 자리면 제목이라고만', () => {
+    const mixed: string[] = []
+    for (const v of VERSES) {
+      const places = sameRefPlacesOf(v)
+      if (places.length < 2) continue
+      const asks = new Set(places.map(refAsk))
+      expect(asks.size, v.id).toBe(1)
+      const counts = new Set(places.map((p) => headingsOf(p).length))
+      if (counts.size > 1) {
+        expect(refAsk(v), v.id).toBe('이 장절의 제목과 말씀을 낭송하세요')
+        mixed.push(v.id)
+      } else {
+        expect(refAsk(v), v.id).toBe(
+          `이 장절의 ${NAMES[headingsOf(v).length - 1] ?? ''}와 말씀을 낭송하세요`,
+        )
+      }
+    }
+    // 단수가 다른 쌍: 고후 13:5, 벧전 1:23, 행 1:8, 대하 16:9상
+    expect(mixed).toEqual([
+      'D1-1a',
+      'D1-9a',
+      'D3-6a',
+      'D6-1a',
+      'D6-23a',
+      'D7-13a',
+      'D8-2b',
+      'D8-8b',
+    ])
   })
 })
